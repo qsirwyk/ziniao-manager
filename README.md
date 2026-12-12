@@ -2,7 +2,11 @@
 
 Windows x64 桌面程序，使用 WebView2、Go、Wails、Vue 3 和 SQLite。
 
-1. 在可写目录中运行 `release\ZiniaoManager\ZiniaoManager.exe`。设置中填写企业名称、用户名、密码和紫鸟客户端路径。
+[下载 Windows x64 最新版](https://github.com/qsirwyk/ziniao-manager/releases/latest/download/ZiniaoManager.exe) · [历史版本和 SHA-256 校验文件](https://github.com/qsirwyk/ziniao-manager/releases)
+
+每次推送到 `master` 后，GitHub Actions 会自动测试、编译并发布。下载后将 `ZiniaoManager.exe` 放到可写目录运行。管理器会监听所有网卡的 16852 端口，仅在可信网络中使用。
+
+1. 运行 `ZiniaoManager.exe`，在设置中填写企业名称、用户名、密码和紫鸟客户端路径。
 2. 保存普通模式下的工作，完全退出普通紫鸟。点击“启动紫鸟”，管理器以 WebDriver 模式启动 E:\SuperBrowser\starter.exe。可以通过环境变量 ZINIAO_CLIENT 指定其他安装路径。已启动 WebDriver 时直接刷新。
 3. 双击店铺打开可见窗口。管理器在第一个页面执行 IP 检测，成功后导航到主页。仅复用由本管理器记录并验证过的会话。普通模式的窗口不会自动导入。
 4. 点关闭窗口按钮隐藏到托盘。右键托盘退出管理器，保留紫鸟窗口。不要同时运行会终止紫鸟进程的旧脚本。

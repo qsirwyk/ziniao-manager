@@ -1,0 +1,60 @@
+name: Windows Release
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/master'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build frontend, test and compile
+        run: ./build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: release/ZiniaoManager/ZiniaoManager.exe
+          if-no-files-found: error
+          retention-days: 2
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: windows-x64
+      - name: Publish Windows x64
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum ZiniaoManager.exe > SHA256SUMS.txt
+          tag="build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          latest=false
+          if [[ "$(gh api "repos/$GH_REPO/commits/master" --jq .sha)" == "$GITHUB_SHA" ]]; then
+            latest=true
+          fi
+          gh release create "$tag" ZiniaoManager.exe SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --latest="$latest" \
+            --title "Windows x64 · $tag" \
+            --notes "下载 ZiniaoManager.exe，在可写目录运行。需要紫鸟客户端和 WebView2。升级前退出管理器，保留 data 目录。仅在可信网络使用。提交 $GITHUB_SHA"
