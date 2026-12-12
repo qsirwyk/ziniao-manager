@@ -1,6 +1,6 @@
 # 紫鸟店铺管理器
 
-Windows x64 桌面程序，使用 WebView2、Go、Wails、Vue 3 和 SQLite。
+Windows x64 桌面程序，使用 WebView2、Go、Wails、Vue 3 和 SQLite，采用 [MIT 许可证](LICENSE)。
 
 [下载 Windows x64 最新版](https://github.com/qsirwyk/ziniao-manager/releases/latest/download/ZiniaoManager.exe) · [历史版本和 SHA-256 校验文件](https://github.com/qsirwyk/ziniao-manager/releases)
 
