@@ -30,7 +30,8 @@ var assets embed.FS
 //go:embed tray.ico
 var icon []byte
 
-const addr = "127.0.0.1:16852"
+const addr = "0.0.0.0:16852"
+
 const cred = "ZiniaoManager/Account"
 
 type App struct {
@@ -115,7 +116,7 @@ func (a *App) Summary() string {
 	defer a.m.mu.RUnlock()
 	return a.m.summary
 }
-func (a *App) Rows() []Row                { return a.m.rows() }
+func (a *App) Rows() []Row                { return a.m.listRows(true) }
 func (a *App) Action(id, op string) error { _, e := a.m.act(id, op); return e }
 func (a *App) CopyToken() error           { return runtime.ClipboardSetText(a.ctx, a.m.token) }
 func (a *App) CopyPort(id string) error {
@@ -127,6 +128,7 @@ func (a *App) CopyPort(id string) error {
 }
 func (m *Manager) api() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /shops/{id}/cdp/ws", m.serveCDP)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]bool{"online": online()})
 	})
@@ -157,7 +159,7 @@ func (m *Manager) api() http.Handler {
 		})
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+m.token || r.Header.Get("Origin") != "" {
+		if m.token == "" || r.Header.Get("Authorization") != "Bearer "+m.token || r.Header.Get("Origin") != "" {
 			http.Error(w, "Unauthorized", 401)
 			return
 		}
@@ -175,7 +177,7 @@ func openDB(path string) (*sql.DB, error) {
 	return db, e
 }
 func run() error {
-	ln, e := net.Listen("tcp", addr)
+	ln, e := net.Listen("tcp4", addr)
 	if e != nil {
 		return errors.New("16852 已占用，请检查管理器托盘图标")
 	}
@@ -208,26 +210,25 @@ func run() error {
 	defer srv.Close()
 	a := &App{m: m}
 	return wails.Run(&options.App{Title: "紫鸟店铺管理器", Width: 1280, Height: 740, MinWidth: 860, MinHeight: 530, HideWindowOnClose: true,
-		Windows:     &winopts.Options{WebviewUserDataPath: filepath.Join(dir, "webview")},
+		Windows:     &winopts.Options{WindowClassName: managerClass, WebviewUserDataPath: filepath.Join(dir, "webview")},
 		AssetServer: &assetserver.Options{Assets: assets}, Bind: []interface{}{a}, OnStartup: func(ctx context.Context) {
 			a.ctx = ctx
-			go systray.Run(func() {
+			go runTray(ctx, func() {
 				systray.SetIcon(icon)
-				systray.SetTooltip("紫鸟店铺管理器")
+				systray.SetTooltip("紫鸟店铺管理器 · 双击显示或隐藏")
 				show := systray.AddMenuItem("显示管理器", "")
 				quit := systray.AddMenuItem("退出管理器", "")
 				for {
 					select {
 					case <-show.ClickedCh:
-						runtime.WindowShow(ctx)
-						runtime.WindowUnminimise(ctx)
+						showManager(ctx)
 					case <-quit.ClickedCh:
 						systray.Quit()
 						runtime.Quit(ctx)
 						return
 					}
 				}
-			}, func() {})
+			})
 		}})
 }
 func main() {

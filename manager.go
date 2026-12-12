@@ -31,14 +31,22 @@ type Manager struct {
 	summary  string
 }
 type Row struct {
+	BrowserIP                 string `json:"browserIp,omitempty"`
+	IsExpired                 bool   `json:"isExpired,omitempty"`
+	IsDynamic                 bool   `json:"isDynamic,omitempty"`
+	StoreUsername             string `json:"store_username,omitempty"`
+	PlatformID                string `json:"platform_id,omitempty"`
 	Tags                      []string
 	ID, Name, Platform, State string
 	Port                      int `json:"debuggingPort"`
 }
 type shop struct {
 	sync.Mutex
-	row Row
-	key string
+	row              Row
+	key              string
+	username         string
+	ip               string
+	expired, dynamic bool
 }
 type reply struct {
 	StatusCode                    any
@@ -64,12 +72,21 @@ func (m *Manager) call(action, id string) (r reply, err error) {
 		data["duplicate"] = 0
 	}
 	b, _ := json.Marshal(data)
+	entry := requests.begin("ziniao", action, m.endpoint, b)
+	var status int
+	var raw []byte
+	defer func() { requests.finish(entry, status, raw, err) }()
 	resp, e := local.Post(m.endpoint, "application/json", bytes.NewReader(b))
 	if e != nil {
-		return r, errors.New("紫鸟服务未响应，请检查 WebDriver 模式和端口 16851")
+		return r, fmt.Errorf("紫鸟服务未响应，请检查 WebDriver 模式和端口 16851 (%w)", e)
 	}
 	defer resp.Body.Close()
-	d := json.NewDecoder(io.LimitReader(resp.Body, 16<<20))
+	status = resp.StatusCode
+	raw, e = io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if e != nil {
+		return r, e
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
 	if resp.StatusCode != 200 || d.Decode(&r) != nil {
 		return r, errors.New("紫鸟接口响应异常")
@@ -130,7 +147,19 @@ func (m *Manager) refresh() error {
 				}
 			}
 		}
-		shops[id] = &shop{row: Row{ID: id, Name: name, Platform: platform, State: "未打开", Tags: tags}, key: key}
+		username, _ := v["store_username"].(string)
+		var platformID string
+		if v["platform_id"] != nil {
+			platformID = strings.TrimSpace(fmt.Sprint(v["platform_id"]))
+		}
+		ip, _ := v["browserIp"].(string)
+		expired, _ := v["isExpired"].(bool)
+		dynamic, _ := v["isDynamic"].(bool)
+		shops[id] = &shop{
+			row: Row{ID: id, Name: name, Platform: platform, PlatformID: platformID, State: "未打开", Tags: tags},
+			key: key, username: strings.TrimSpace(username),
+			ip: strings.TrimSpace(ip), expired: expired, dynamic: dynamic,
+		}
 	}
 	stats, _ := json.Marshal(counts)
 	m.summary = fmt.Sprintf("getBrowserList 返回 %d 条，已加载 %d 家。店铺字段 %s。平台统计 %s", len(r.BrowserList), len(shops), strings.Join(slices.Sorted(maps.Keys(fields)), ", "), stats)
@@ -138,11 +167,18 @@ func (m *Manager) refresh() error {
 	return nil
 }
 func (m *Manager) rows() []Row {
+	return m.listRows(false)
+}
+func (m *Manager) listRows(desktop bool) []Row {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := []Row{}
 	for _, s := range m.shops {
 		row := s.row
+		if desktop {
+			row.StoreUsername = s.username
+			row.BrowserIP, row.IsExpired, row.IsDynamic = s.ip, s.expired, s.dynamic
+		}
 		if s.TryLock() {
 			_, _ = m.check(s, &row)
 			s.Unlock()
@@ -263,12 +299,20 @@ func (m *Manager) act(id, op string) (Row, error) {
 var probe = &http.Client{Timeout: time.Second, Transport: local.Transport, CheckRedirect: local.CheckRedirect}
 
 func readCDP(port int, path string, out any) bool {
-	resp, e := probe.Get(fmt.Sprintf("http://127.0.0.1:%d/json/%s", port, path))
+	endpoint := fmt.Sprintf("http://127.0.0.1:%d/json/%s", port, path)
+	entry := requests.begin("cdp", fmt.Sprintf("GET :%d/json/%s", port, path), endpoint, nil)
+	resp, e := probe.Get(endpoint)
 	if e != nil {
+		requests.finish(entry, 0, nil, e)
 		return false
 	}
 	defer resp.Body.Close()
-	return resp.StatusCode == 200 && json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(out) == nil
+	raw, e := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if e == nil && resp.StatusCode == 200 {
+		e = json.NewDecoder(bytes.NewReader(raw)).Decode(out)
+	}
+	requests.finish(entry, resp.StatusCode, raw, e)
+	return resp.StatusCode == 200 && e == nil
 }
 func version(port int) string {
 	var v struct{ WebSocketDebuggerUrl string }

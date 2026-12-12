@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import {ref,computed,onMounted} from 'vue'
+import {ref,computed,onMounted,watch} from 'vue'
+import {ChevronRight,Terminal,Network} from 'lucide-vue-next'
 import {ElButton,ElDialog,ElInput,ElTable,ElTableColumn,ElMessage,ElMessageBox,ElSelect,ElOption} from 'element-plus'
 import {Settings,RefreshCw,Search,Store,Power,Copy,KeyRound,Monitor,Play,Square,Activity} from 'lucide-vue-next'
 const api=(window as any).go.main.App
@@ -11,8 +12,41 @@ const tags=computed(()=>[...new Set<string>(rows.value.flatMap(r=>r.Tags))].sort
 const filtered=computed(()=>rows.value.filter(r=>
  (!tag.value||(tag.value==='none'? !r.Tags.length : tag.value==='any'?r.Tags.length:r.Tags.includes(tag.value.slice(1)))) &&
  (!filter.value||r.State==filter.value)&&(!platform.value||r.Platform==platform.value)&&
- (r.Name+' '+r.ID).toLowerCase().includes(query.value.trim().toLowerCase())
+ [r.Name,r.ID,r.browserIp].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())
 ).sort((a,b)=>a.Name.localeCompare(b.Name,'zh')))
+const group=ref('ziniao'), entries=ref<any[]>([]), expanded=ref(0), detail=ref<any>({})
+const tabs=[{id:'ziniao',label:'紫鸟请求',icon:Terminal},{id:'cdp',label:'CDP 请求',icon:Network},{id:'events',label:'操作记录',icon:Activity}]
+watch([history,group],([open,key],_,cleanup)=>{
+ entries.value=[];expanded.value=0
+ if(!open||key==='events')return
+ let active=true,timer:number
+ const update=async()=>{
+  try{
+   const rows=await api.Requests(key)
+   if(!active)return
+   const id=expanded.value
+   const pending=entries.value.find(r=>r.ID===id)?.Pending
+   entries.value=rows
+   if(pending && rows.find(r=>r.ID===id)?.Pending===false)await loadDetail(id)
+  }catch(e){if(active)ElMessage.error(String(e))}
+  finally{if(active)timer=window.setTimeout(update,1000)}
+ }
+ cleanup(()=>{active=false;clearTimeout(timer)})
+ update()
+})
+async function loadDetail(id:number){
+ const data=await api.RequestBody(id)
+ if(expanded.value===id)detail.value=data
+}
+function expand(id:number){
+ expanded.value=expanded.value===id?0:id
+ detail.value={}
+ if(expanded.value)loadDetail(id).catch(e=>ElMessage.error(String(e)))
+}
+async function copyText(value:string){
+ try{await (window as any).runtime.ClipboardSetText(value);ElMessage.success('已复制')}
+ catch(e){ElMessage.error(String(e))}
+}
 function record(msg:string){logs.value=[new Date().toLocaleTimeString()+'  '+msg,...logs.value.slice(0,99)]}
 async function poll(){status.value=await api.Status();rows.value=await api.Rows()}
 function settings(){auth.value={Company:status.value.company,Username:status.value.username,Password:'',Client:status.value.client};dialog.value=true}
@@ -66,7 +100,7 @@ onMounted(async()=>{await refresh();let polling=false;setInterval(async()=>{if(!
 <section><h2>店铺列表</h2><span>共 {{rows.length}} 家　·　已打开 {{rows.filter(r=>r.debuggingPort).length}} 家</span><div/>
 <el-button :disabled="!selected.length" @click="act([...selected],'open')">批量打开</el-button>
 <el-button :disabled="!selected.length" @click="act([...selected],'close')">批量关闭</el-button></section>
-<section><el-input v-model="query" placeholder="搜索店铺名称或 ID" clearable><template #prefix><Search/></template></el-input>
+<section><el-input v-model="query" placeholder="搜索店铺名称、ID 或 IP" clearable><template #prefix><Search/></template></el-input>
 <el-select v-model="platform" clearable placeholder="全部平台"><el-option v-for="p in new Set(rows.map(r=>r.Platform).filter(Boolean))" :key="p" :value="p"/></el-select>
 <el-select v-model="tag" clearable placeholder="全部标签">
 <el-option value="any" label="有标签"/><el-option value="none" label="无标签"/>
@@ -78,16 +112,25 @@ onMounted(async()=>{await refresh();let polling=false;setInterval(async()=>{if(!
 <el-table :data="filtered" height="100%" row-key="ID" @selection-change="selected=$event" @row-dblclick="r=>act([r],r.debuggingPort?'focus':'open')" :empty-text="busy?'正在连接…':!status.username?'请先设置紫鸟账号':!status.online?'紫鸟服务未启动':'没有匹配的店铺'">
 <el-table-column type="selection" reserve-selection width="45"/>
 <el-table-column label="店铺名称" min-width="210"><template #default="{row}"><strong>{{row.Name}}</strong><small>{{row.ID}}</small></template></el-table-column>
-<el-table-column label="平台" width="145" show-overflow-tooltip><template #default="{row}">{{row.Platform||'—'}}</template></el-table-column>
+<el-table-column label="平台" width="210"><template #default="{row}">
+<div class="platform-line" :title="[row.platform_id,row.Platform].filter(Boolean).join(' | ')"><span v-if="row.platform_id" class="platform-id">{{row.platform_id}}</span>{{row.platform_id && row.Platform ? ' | ' : ''}}{{row.Platform || (row.platform_id ? '' : '—')}}</div>
+<small v-if="row.store_username" class="platform-line" :title="row.store_username">{{row.store_username}}</small>
+</template></el-table-column>
 <el-table-column label="账号标签" width="120"><template #default="{row}">
 <span class="account-tag" v-for="t in row.Tags" :key="t">{{t}}</span><small v-if="!row.Tags.length">—</small>
 </template></el-table-column>
-<el-table-column label="状态" width="120"><template #default="{row}"><span :class="{ok:row.debuggingPort}">●　{{row.State}}</span></template></el-table-column>
+<el-table-column label="状态 / IP" width="185"><template #default="{row}">
+<div class="shop-status"><span :class="{ok:row.debuggingPort}">●　{{row.State}}</span><span v-if="row.isDynamic" class="dynamic-ip">动态</span></div>
+<div v-if="row.browserIp" class="ip-line" :class="{expired:row.isExpired}">
+<button type="button" :title="'复制 IP ' + row.browserIp" @click.stop="copyText(row.browserIp)" @dblclick.stop>{{row.browserIp}}</button>
+<span v-if="row.isExpired">已过期</span>
+</div><small v-else>—</small>
+</template></el-table-column>
 <el-table-column label="CDP 端口" width="155" align="center" class-name="port"><template #default="{row}"><el-button v-if="row.debuggingPort" text title="复制 CDP 端口" @dblclick.stop @click="api.CopyPort(row.ID).then(()=>ElMessage.success('已复制端口')).catch(e=>ElMessage.error(String(e)))">{{row.debuggingPort}} <Copy/></el-button><span v-else>—</span></template></el-table-column>
 <el-table-column label="操作" width="250" fixed="right" align="center"><template #default="{row}"><div class="actions" @dblclick.stop><el-button type="primary" plain :loading="pending.has(row.ID)" :disabled="exiting" :title="row.debuggingPort?'将此店铺浏览器切到前台':'打开店铺'" @click="act([row],row.debuggingPort?'focus':'open')"><Monitor v-if="row.debuggingPort"/><Play v-else/>{{row.debuggingPort?'切换':'打开'}}</el-button>
 <el-button v-if="row.debuggingPort||row.State=='检测未通过'" text :disabled="exiting||pending.has(row.ID)" @click="act([row],'close')"><Square/>关闭</el-button></div></template></el-table-column>
 </el-table>
-<footer>显示 {{filtered.length}} 家　已选 {{selected.length}} 家<div/>本地 API　127.0.0.1:16852<el-button text @click="api.CopyToken().then(()=>ElMessage.success('已复制 API 令牌'))"><KeyRound/>复制令牌</el-button></footer>
+<footer>显示 {{filtered.length}} 家　已选 {{selected.length}} 家<div/>局域网 API / CDP　0.0.0.0:16852<el-button text @click="api.CopyToken().then(()=>ElMessage.success('已复制 API 令牌'))"><KeyRound/>复制令牌</el-button></footer>
 </main>
 <el-dialog v-model="dialog" title="紫鸟账号设置" width="430" @closed="auth.Password=''">
 <label>企业名称<el-input v-model="auth.Company"/></label>
@@ -96,9 +139,56 @@ onMounted(async()=>{await refresh();let polling=false;setInterval(async()=>{if(!
 <label>紫鸟客户端路径<el-input v-model="auth.Client" clearable placeholder="E:\SuperBrowser\starter.exe"/></label>
 <template #footer><el-button @click="dialog=false">取消</el-button><el-button type="primary" @click="save">保存设置</el-button></template>
 </el-dialog>
-<el-dialog v-model="history" title="本次运行记录"><p v-if="!logs.length">暂无记录</p><p v-for="l in logs">{{l}}</p></el-dialog>
+<el-dialog v-model="history" title="本次运行记录" width="min(900px, 94vw)" top="6vh">
+<nav class="trace-tabs">
+ <button v-for="t in tabs" :key="t.id" :aria-pressed="group===t.id" @click="group=t.id"><component :is="t.icon"/>{{t.label}}</button>
+</nav>
+<div class="trace-list" :key="group">
+ <template v-if="group==='events'"><p v-if="!logs.length">暂无操作记录</p><p v-for="l in logs">{{l}}</p></template>
+ <template v-else>
+  <p v-if="!entries.length">本次运行暂无此类请求</p>
+  <article v-for="r in entries" :key="r.ID">
+   <button class="trace-row" :aria-expanded="expanded===r.ID" @click="expand(r.ID)">
+    <ChevronRight/><time>{{r.Time}}</time><strong>{{r.Action}}</strong>
+    <span :class="r.Pending?'':r.Error||r.Status>=400?'bad':'ok'">{{r.Pending?'请求中':r.Status?'HTTP '+r.Status+(r.Error?' · 异常':''):'连接失败'}}</span>
+    <time>{{r.Pending?'':r.Millis+' ms'}}</time>
+   </button>
+   <section v-if="expanded===r.ID" class="trace-body">
+    <p class="bad" v-if="r.Error">{{r.Error}}</p>
+    <div>cURL · PowerShell<el-button text :disabled="!detail.Curl" @click="api.CopyRequest(r.ID).then(()=>ElMessage.success('已复制完整请求')).catch(e=>ElMessage.error(String(e)))"><Copy/>{{group==='ziniao'?'复制完整请求（含密码）':'复制完整请求'}}</el-button></div>
+    <pre>{{detail.Curl}}</pre>
+    <div>响应内容<el-button text :disabled="!detail.Response" @click="copyText(detail.Response)"><Copy/>复制响应</el-button></div>
+    <pre>{{detail.Response||(r.Pending?'等待响应…':'无响应正文')}}</pre>
+   </section>
+  </article>
+ </template>
+</div>
+</el-dialog>
 </template>
 <style>
+.shop-status,.ip-line{display:flex;align-items:center;gap:7px;white-space:nowrap}
+.dynamic-ip,.ip-line span{font-size:12px}
+.dynamic-ip{color:#286593}
+.ip-line{color:#727c8d;font-size:13px;font-variant-numeric:tabular-nums}
+.ip-line.expired{color:#bc3529}
+.ip-line button{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ip-line button:hover{text-decoration:underline}
+.platform-line{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.platform-id{color:#606b7b;font-variant-numeric:tabular-nums}
+.trace-tabs{display:flex;border-bottom:1px solid #dce0e8;gap:14px}
+.trace-tabs button,.trace-row{border:0;background:none;color:#505969;cursor:pointer;font:inherit;text-align:left;display:flex;align-items:center;padding:12px}
+.trace-tabs button[aria-pressed=true]{color:#5841bf;box-shadow:inset 0 -2px #6049cb}
+.trace-list{height:calc(84vh - 108px);overflow:auto;overflow-wrap:anywhere}
+.trace-list article{border-bottom:1px solid #e6e9ef}
+.trace-row{display:grid;width:100%;grid-template-columns:18px 112px 1fr 135px 80px;gap:8px}
+.trace-row time{font:13px Consolas,monospace;color:#606b7b}
+.trace-row time:last-child{text-align:right}
+.trace-row:hover,.trace-row[aria-expanded=true]{background:#f5f6fa}
+.trace-row[aria-expanded=true] svg{transform:rotate(90deg)}
+.trace-body{display:block;margin:0;padding:6px 14px 14px}
+.trace-body>div{display:flex;align-items:center;justify-content:space-between}
+.trace-body pre{margin:4px 0 8px;padding:10px;font:13px/1.55 Consolas,monospace;background:#f5f7fa;white-space:pre-wrap;overflow-wrap:anywhere;max-height:32vh;overflow:auto;color:#23374a}
+.trace-list .bad{color:#b53523}
 .actions{display:flex;align-items:center;justify-content:center;gap:8px}
 .actions .el-button+.el-button{margin:0}
 .actions .el-button,.port .el-button{white-space:nowrap;flex:none;padding:8px 12px}

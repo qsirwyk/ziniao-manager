@@ -28,7 +28,9 @@ with manager.connect("替换为列表中的 ID", open_if_needed=False) as contex
 
 ## 本地接口
 
-http://127.0.0.1:16852 使用 Authorization: Bearer <令牌>，不接受浏览器 Origin 请求。先在界面同步列表。
+管理器监听 0.0.0.0:16852，不限制来源 IP。HTTP 和 WebSocket 均要求 `Authorization: Bearer <令牌>`，不接受浏览器 Origin 请求。先在界面同步列表。
+
+局域网 Agent 设置环境变量 `ZINIAO_URL=http://管理器内网IP:16852` 和 `ZINIAO_TOKEN`，Python SDK 会通过 `ws://管理器内网IP:16852/shops/{id}/cdp/ws` 连接已就绪的店铺。调试端口与紫鸟客户端的 16851 仍仅供本机使用。HTTP 和 WS 传输未加密，只在可信内网使用。令牌可控制店铺浏览器，复制完整请求会把密码写入剪贴板。
 
 - GET /health 检查 16851 TCP 连通性
 - GET /shops 与 GET /shops/running 读取列表和就绪店铺
