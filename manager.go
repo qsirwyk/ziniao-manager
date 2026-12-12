@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-type Auth struct{ Company, Username, Password string }
+type Auth struct{ Company, Username, Password, Client string }
 type Manager struct {
 	mu       sync.RWMutex
 	auth     Auth

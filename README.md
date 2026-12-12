@@ -2,12 +2,14 @@
 
 Windows x64 桌面程序，使用 WebView2、Go、Wails、Vue 3 和 SQLite。
 
-1. 双击 ZiniaoManager.exe。在设置中填写紫鸟企业名称、用户名和密码。凭据写入当前 Windows 用户的凭据管理器。
+1. 在可写目录中运行 `release\ZiniaoManager\ZiniaoManager.exe`。设置中填写企业名称、用户名、密码和紫鸟客户端路径。
 2. 保存普通模式下的工作，完全退出普通紫鸟。点击“启动紫鸟”，管理器以 WebDriver 模式启动 E:\SuperBrowser\starter.exe。可以通过环境变量 ZINIAO_CLIENT 指定其他安装路径。已启动 WebDriver 时直接刷新。
 3. 双击店铺打开可见窗口。管理器在第一个页面执行 IP 检测，成功后导航到主页。仅复用由本管理器记录并验证过的会话。普通模式的窗口不会自动导入。
 4. 点关闭窗口按钮隐藏到托盘。右键托盘退出管理器，保留紫鸟窗口。不要同时运行会终止紫鸟进程的旧脚本。
 
-会话数据库位于 %LOCALAPPDATA%\ZiniaoManager\sessions.db。账号与 API 令牌分别存放在 Windows 凭据管理器的 ZiniaoManager/Account 与 ZiniaoManager/API。只在可信本机环境使用，避免向他人泄露令牌及 CDP 端口。
+管理器在 EXE 旁的 `data` 目录保存 sessions.db、webview 和 temp。账号和 API 令牌使用 Windows DPAPI 加密保存在数据库中。升级只覆盖 EXE，保留 data。
+
+换电脑时只需把 EXE 放进可写目录，确保目标机安装紫鸟和 WebView2。首次启动会生成 data，重新填写账号、检查紫鸟路径，并更新调用方的 API 令牌。不要分发个人数据库和缓存。同一台电脑同一用户移动目录时先退出管理器，再移动整个文件夹。
 
 ## Python
 

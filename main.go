@@ -6,12 +6,11 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
-	"github.com/danieljoos/wincred"
 	"github.com/getlantern/systray"
-	"github.com/google/uuid"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	winopts "github.com/wailsapp/wails/v2/pkg/options/windows"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"golang.org/x/sys/windows"
 	"net"
@@ -50,17 +49,22 @@ func online() bool {
 func (a *App) Status() map[string]any {
 	a.m.mu.RLock()
 	defer a.m.mu.RUnlock()
-	return map[string]any{"online": online(), "company": a.m.auth.Company, "username": a.m.auth.Username}
+	return map[string]any{"online": online(), "company": a.m.auth.Company, "username": a.m.auth.Username, "client": a.m.auth.Client}
 }
 func (a *App) Save(v Auth) error {
+	a.m.mu.Lock()
+	defer a.m.mu.Unlock()
+	if v.Password == "" && v.Username == a.m.auth.Username && v.Company == a.m.auth.Company {
+		v.Password = a.m.auth.Password
+	}
 	if v.Company == "" || v.Username == "" || v.Password == "" {
 		return errors.New("请完整填写登录信息")
 	}
-	a.m.mu.Lock()
-	defer a.m.mu.Unlock()
-	c := wincred.NewGenericCredential(cred)
-	c.CredentialBlob, _ = json.Marshal(v)
-	if e := c.Write(); e != nil {
+	v.Client = strings.Trim(strings.TrimSpace(v.Client), "\"")
+	if v.Client != "" && !filepath.IsAbs(v.Client) {
+		return errors.New("请填写紫鸟客户端的完整路径")
+	}
+	if e := a.m.saveLocal(v); e != nil {
 		return e
 	}
 	a.m.auth = v
@@ -83,12 +87,16 @@ func (a *App) Start() error {
 	if strings.Contains(strings.ToLower(string(b)), "superbrowser.exe") {
 		return errors.New("紫鸟正在运行，16851 未就绪。请稍后刷新，或保存工作后退出普通模式紫鸟")
 	}
-	path := os.Getenv("ZINIAO_CLIENT")
+	path := a.m.auth.Client
+	if path == "" {
+		path = os.Getenv("ZINIAO_CLIENT")
+	}
 	if path == "" {
 		path = `E:\SuperBrowser\starter.exe`
 	}
 	cmd = exec.Command(path, "--run_type=web_driver", "--ipc_type=http", "--port=16851")
 	cmd.Dir = filepath.Dir(path)
+	cmd.Env = clientEnvironment
 	if e = cmd.Start(); e != nil {
 		return e
 	}
@@ -172,9 +180,19 @@ func run() error {
 		return errors.New("16852 已占用，请检查管理器托盘图标")
 	}
 	defer ln.Close()
-	dir := filepath.Join(os.Getenv("LOCALAPPDATA"), "ZiniaoManager")
-	if e = os.MkdirAll(dir, 0700); e != nil {
+	exe, e := os.Executable()
+	if e != nil {
 		return e
+	}
+	dir := filepath.Join(filepath.Dir(exe), "data")
+	tmp := filepath.Join(dir, "temp")
+	if e = os.MkdirAll(tmp, 0700); e != nil {
+		return e
+	}
+	for _, k := range []string{"TMP", "TEMP", "TMPDIR"} {
+		if e = os.Setenv(k, tmp); e != nil {
+			return e
+		}
 	}
 	db, e := openDB(filepath.Join(dir, "sessions.db"))
 	if e != nil {
@@ -182,26 +200,15 @@ func run() error {
 	}
 	defer db.Close()
 	m := &Manager{db: db, endpoint: "http://127.0.0.1:16851"}
-	if c, e := wincred.GetGenericCredential(cred); e == nil {
-		json.Unmarshal(c.CredentialBlob, &m.auth)
-	}
-	const key = "ZiniaoManager/API"
-	if c, e := wincred.GetGenericCredential(key); e == nil {
-		m.token = string(c.CredentialBlob)
-	}
-	if m.token == "" {
-		m.token = uuid.NewString()
-		c := wincred.NewGenericCredential(key)
-		c.CredentialBlob = []byte(m.token)
-		if e = c.Write(); e != nil {
-			return e
-		}
+	if e = m.loadLocal(len(os.Args) == 2 && os.Args[1] == "--import-legacy"); e != nil {
+		return e
 	}
 	srv := http.Server{Handler: m.api(), ReadHeaderTimeout: 5 * time.Second}
 	go srv.Serve(ln)
 	defer srv.Close()
 	a := &App{m: m}
 	return wails.Run(&options.App{Title: "紫鸟店铺管理器", Width: 1280, Height: 740, MinWidth: 860, MinHeight: 530, HideWindowOnClose: true,
+		Windows:     &winopts.Options{WebviewUserDataPath: filepath.Join(dir, "webview")},
 		AssetServer: &assetserver.Options{Assets: assets}, Bind: []interface{}{a}, OnStartup: func(ctx context.Context) {
 			a.ctx = ctx
 			go systray.Run(func() {

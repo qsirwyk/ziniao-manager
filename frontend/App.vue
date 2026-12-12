@@ -5,7 +5,7 @@ import {Settings,RefreshCw,Search,Store,Power,Copy,KeyRound,Monitor,Play,Square,
 const api=(window as any).go.main.App
 const status=ref<any>({}), rows=ref<any[]>([]), selected=ref<any[]>([]), query=ref(''), filter=ref(''), platform=ref('')
 const dialog=ref(false), busy=ref(false), pending=ref(new Set<string>()), error=ref(''), logs=ref<string[]>([]), history=ref(false)
-const auth=ref({Company:'',Username:'',Password:''})
+const auth=ref({Company:'',Username:'',Password:'',Client:''})
 const tag=ref('')
 const tags=computed(()=>[...new Set<string>(rows.value.flatMap(r=>r.Tags))].sort())
 const filtered=computed(()=>rows.value.filter(r=>
@@ -15,7 +15,7 @@ const filtered=computed(()=>rows.value.filter(r=>
 ).sort((a,b)=>a.Name.localeCompare(b.Name,'zh')))
 function record(msg:string){logs.value=[new Date().toLocaleTimeString()+'  '+msg,...logs.value.slice(0,99)]}
 async function poll(){status.value=await api.Status();rows.value=await api.Rows()}
-function settings(){auth.value={Company:status.value.company,Username:status.value.username,Password:''};dialog.value=true}
+function settings(){auth.value={Company:status.value.company,Username:status.value.username,Password:'',Client:status.value.client};dialog.value=true}
 async function refresh(start=false){
  busy.value=true;error.value=''
  try{
@@ -92,8 +92,9 @@ onMounted(async()=>{await refresh();let polling=false;setInterval(async()=>{if(!
 <el-dialog v-model="dialog" title="紫鸟账号设置" width="430" @closed="auth.Password=''">
 <label>企业名称<el-input v-model="auth.Company"/></label>
 <label>用户名<el-input v-model="auth.Username"/></label>
-<label>密码<el-input v-model="auth.Password" show-password type="password" @keyup.enter="save"/></label>
-<template #footer><el-button @click="dialog=false">取消</el-button><el-button type="primary" @click="save">保存到 Windows 凭据管理器</el-button></template>
+<label>密码<el-input v-model="auth.Password" :placeholder="status.username?'同一账号留空保留原密码':''" show-password type="password" @keyup.enter="save"/></label>
+<label>紫鸟客户端路径<el-input v-model="auth.Client" clearable placeholder="E:\SuperBrowser\starter.exe"/></label>
+<template #footer><el-button @click="dialog=false">取消</el-button><el-button type="primary" @click="save">保存设置</el-button></template>
 </el-dialog>
 <el-dialog v-model="history" title="本次运行记录"><p v-if="!logs.length">暂无记录</p><p v-for="l in logs">{{l}}</p></el-dialog>
 </template>
