@@ -8,12 +8,35 @@ const status=ref<any>({}), rows=ref<any[]>([]), selected=ref<any[]>([]), query=r
 const dialog=ref(false), busy=ref(false), pending=ref(new Set<string>()), error=ref(''), logs=ref<string[]>([]), history=ref(false)
 const auth=ref({Company:'',Username:'',Password:'',Client:''})
 const tag=ref('')
-const tags=computed(()=>[...new Set<string>(rows.value.flatMap(r=>r.Tags))].sort())
-const filtered=computed(()=>rows.value.filter(r=>
- (!tag.value||(tag.value==='none'? !r.Tags.length : tag.value==='any'?r.Tags.length:r.Tags.includes(tag.value.slice(1)))) &&
- (!filter.value||r.State==filter.value)&&(!platform.value||r.Platform==platform.value)&&
- [r.Name,r.ID,r.browserIp,r.store_username].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())
-).sort((a,b)=>a.Name.localeCompare(b.Name,'zh')))
+const platforms=computed(()=>[...new Set<string>(rows.value.map(r=>r.Platform).filter(Boolean))])
+const tags=computed(()=>[
+ {value:'any',label:'有标签'}, {value:'none',label:'无标签'},
+ ...[...new Set<string>(rows.value.flatMap(r=>r.Tags))].sort().map(label=>({value:'#'+label,label}))
+])
+const results=computed(()=>{
+ const keyword=query.value.trim().toLowerCase()
+ const platforms=new Map<string,number>(), tags=new Map<string,number>(), states=new Map<string,number>()
+ function count(group:Map<string,number>,key:string){
+  group.set(key,(group.get(key)??0)+1)
+ }
+ const matches=rows.value.filter(r=>{
+  if(keyword&&![r.Name,r.ID,r.browserIp,r.store_username].join(' ').toLowerCase().includes(keyword))return false
+  const platformMatch=!platform.value||r.Platform===platform.value
+  const stateMatch=!filter.value||r.State===filter.value
+  const tagGroup=r.Tags.length?'any':'none'
+  const tagMatch=!tag.value||tag.value===tagGroup||(tag.value.startsWith('#')&&r.Tags.includes(tag.value.slice(1)))
+  // 每组数量只受搜索词和另外两组筛选影响。
+  if(tagMatch&&stateMatch)count(platforms,r.Platform)
+  if(platformMatch&&tagMatch)count(states,r.State)
+  if(platformMatch&&stateMatch){
+   count(tags,tagGroup)
+   for(const t of r.Tags)count(tags,'#'+t)
+  }
+  return platformMatch&&tagMatch&&stateMatch
+ }).sort((a,b)=>a.Name.localeCompare(b.Name,'zh'))
+ return {matches,platforms,tags,states}
+})
+const filtered=computed(()=>results.value.matches)
 const group=ref('ziniao'), entries=ref<any[]>([]), expanded=ref(0), detail=ref<any>({})
 const tabs=[{id:'ziniao',label:'紫鸟请求',icon:Terminal},{id:'cdp',label:'CDP 请求',icon:Network},{id:'events',label:'操作记录',icon:Activity}]
 watch([history,group],([open,key],_,cleanup)=>{
@@ -101,12 +124,15 @@ onMounted(async()=>{await refresh();let polling=false;setInterval(async()=>{if(!
 <el-button :disabled="!selected.length" @click="act([...selected],'open')"><Play/>批量打开</el-button>
 <el-button :disabled="!selected.length" @click="act([...selected],'close')"><Square/>批量关闭</el-button></section>
 <section><el-input v-model="query" placeholder="搜索店铺名称、账号、ID 或 IP" clearable><template #prefix><Search/></template></el-input>
-<el-select v-model="platform" clearable placeholder="全部平台"><el-option v-for="p in new Set(rows.map(r=>r.Platform).filter(Boolean))" :key="p" :value="p"/></el-select>
-<el-select v-model="tag" clearable placeholder="全部标签">
-<el-option value="any" label="有标签"/><el-option value="none" label="无标签"/>
-<el-option v-for="t in tags" :key="t" :label="t" :value="'#'+t"/>
+<el-select v-model="platform" clearable placeholder="全部平台">
+<el-option v-for="p in platforms" :key="p" :value="p">{{p}}<span class="option-count">{{results.platforms.get(p)??0}} 家</span></el-option>
 </el-select>
-<el-select v-model="filter" clearable placeholder="全部状态"><el-option v-for="s in ['未打开','处理中','已打开','连接失效','检测未通过']" :key="s" :value="s"/></el-select>
+<el-select v-model="tag" clearable placeholder="全部标签">
+<el-option v-for="t in tags" :key="t.value" :label="t.label" :value="t.value">{{t.label}}<span class="option-count">{{results.tags.get(t.value)??0}} 家</span></el-option>
+</el-select>
+<el-select v-model="filter" clearable placeholder="全部状态">
+<el-option v-for="s in ['未打开','处理中','已打开','连接失效','检测未通过']" :key="s" :value="s">{{s}}<span class="option-count">{{results.states.get(s)??0}} 家</span></el-option>
+</el-select>
 <div/><el-button type="primary" :loading="busy" @click="refresh()"><RefreshCw v-if="!busy"/>刷新列表</el-button></section>
 <aside v-if="error">{{error}}</aside>
 <el-table :data="filtered" height="100%" row-key="ID" @selection-change="selected=$event" @row-dblclick="r=>act([r],r.debuggingPort?'focus':'open')" :empty-text="busy?'正在连接…':!status.username?'请先设置紫鸟账号':!status.online?'紫鸟服务未启动':'没有匹配的店铺'">
@@ -237,6 +263,7 @@ h2{font-size:20px}
 .state[data-state="检测未通过"],.state[data-state="连接失效"]{color:#b5373e}
 main>section .el-input{max-width:325px}
 .el-select{max-width:146px}
+.option-count{float:right;margin-left:16px;color:var(--el-text-color-secondary);font-size:12px;font-variant-numeric:tabular-nums}
 .el-table{
   --el-table-header-bg-color:#eaf0f4;
   --el-table-header-text-color:#405969;
