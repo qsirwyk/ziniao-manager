@@ -12,7 +12,7 @@ const tags=computed(()=>[...new Set<string>(rows.value.flatMap(r=>r.Tags))].sort
 const filtered=computed(()=>rows.value.filter(r=>
  (!tag.value||(tag.value==='none'? !r.Tags.length : tag.value==='any'?r.Tags.length:r.Tags.includes(tag.value.slice(1)))) &&
  (!filter.value||r.State==filter.value)&&(!platform.value||r.Platform==platform.value)&&
- [r.Name,r.ID,r.browserIp].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())
+ [r.Name,r.ID,r.browserIp,r.store_username].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())
 ).sort((a,b)=>a.Name.localeCompare(b.Name,'zh')))
 const group=ref('ziniao'), entries=ref<any[]>([]), expanded=ref(0), detail=ref<any>({})
 const tabs=[{id:'ziniao',label:'紫鸟请求',icon:Terminal},{id:'cdp',label:'CDP 请求',icon:Network},{id:'events',label:'操作记录',icon:Activity}]
@@ -100,7 +100,7 @@ onMounted(async()=>{await refresh();let polling=false;setInterval(async()=>{if(!
 <section><h2>店铺列表</h2><span class="totals">共 {{rows.length}} 家　·　已打开 {{rows.filter(r=>r.debuggingPort).length}} 家</span><div/>
 <el-button :disabled="!selected.length" @click="act([...selected],'open')"><Play/>批量打开</el-button>
 <el-button :disabled="!selected.length" @click="act([...selected],'close')"><Square/>批量关闭</el-button></section>
-<section><el-input v-model="query" placeholder="搜索店铺名称、ID 或 IP" clearable><template #prefix><Search/></template></el-input>
+<section><el-input v-model="query" placeholder="搜索店铺名称、账号、ID 或 IP" clearable><template #prefix><Search/></template></el-input>
 <el-select v-model="platform" clearable placeholder="全部平台"><el-option v-for="p in new Set(rows.map(r=>r.Platform).filter(Boolean))" :key="p" :value="p"/></el-select>
 <el-select v-model="tag" clearable placeholder="全部标签">
 <el-option value="any" label="有标签"/><el-option value="none" label="无标签"/>
